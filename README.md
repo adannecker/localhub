@@ -1,6 +1,6 @@
 # LocalHub
 
-LocalHub ist ein kleines lokales Dashboard fuer Docker-Container. Es zeigt Kacheln fuer erkannte Hauptservices, verlinkt deren Webservice-URL und kann gestoppte Container direkt starten.
+LocalHub ist ein kleines lokales Dashboard fuer Docker-Container. Es zeigt feste Kacheln fuer ausgewaehlte lokale Services, verlinkt deren Webservice-URL und kann gestoppte Container direkt starten.
 
 ## Projektstruktur
 
@@ -50,21 +50,15 @@ npm start
 
 ## Labels
 
-Optional kannst du Container mit Labels fuer die Anzeige anpassen:
+Optional kannst du Container mit Labels fuer Links und Sichtbarkeit anpassen:
 
 ```yaml
 labels:
-  localhub.name: "Meine App"
-  localhub.group: "Dev"
-  localhub.description: "Lokale Testumgebung"
-  localhub.main: "true"
-  localhub.web: "true"
   localhub.url: "http://localhost:3000"
   localhub.scheme: "https"
-  localhub.icon: "MA"
   localhub.hidden: "true"
 ```
 
-LocalHub zeigt nur noch Hauptservices. Explizit sichtbar sind Container mit `localhub.main: "true"`, `localhub.web: "true"` oder `localhub.url`. Zusaetzlich sind die lokalen Hauptdienste `trainmind`, `videoforge`, `abschlusspraesenationsorga`, `sim4learning`, `caszulassungsprotokoll`, `bavarianrobotaste` und `yt-publisher` fest hinterlegt. Ohne Label werden nur typische Webservice-Namen wie `web`, `app`, `frontend`, `ui` oder `dashboard` mit plausiblen Web-Ports oder Traefik-Regeln gezeigt.
+LocalHub zeigt nur die fest hinterlegten Service-Kacheln `caszulassungsprotokoll`, `videoforge`, `yt-publisher`, `sim4learning`, `abschlusspraesenationsorga` und `bavarianrobotaste` in dieser Reihenfolge.
 
-Fuer Links gilt: `localhub.url` gewinnt, danach Traefik-Regeln wie `Host(...)` und `PathPrefix(...)`. Ein gemappter Port wird nur noch fuer explizite Haupt-/Webservices, hinterlegte lokale Hauptdienste oder typische Webservice-Namen als Web-Link geraten. Gestoppte Dienste bleiben sichtbar und bekommen einen roten Statuspunkt. Mit `localhub.main: "false"` oder `localhub.hidden: "true"` blendest du einen Container aus.
+Fuer Links gilt: `localhub.url` gewinnt, danach Traefik-Regeln wie `Host(...)` und `PathPrefix(...)`. Wenn keine Regel vorhanden ist, wird ein plausibler gemappter Web-Port als Link geraten. Gestoppte Dienste bleiben sichtbar und bekommen einen roten Statuspunkt. Mit `localhub.hidden: "true"` blendest du einen Container aus.

@@ -16,15 +16,47 @@ const PUBLIC_DIR = path.join(__dirname, "..", "public");
 const SESSION_TOKEN = crypto.randomBytes(32).toString("hex");
 const MAIN_SERVICE_LABELS = ["localhub.main", "localhub.primary"];
 const WEB_SERVICE_LABELS = ["localhub.web", "localhub.http"];
-const VISIBLE_PROJECT_SERVICES = new Map([
-  ["abschlusspraesenationsorga", new Set(["web"])],
-  ["bavarianrobotaste", new Set(["app"])],
-  ["caszulassungsprotokoll", new Set(["web"])],
-  ["sim4learning", new Set(["hub"])],
-  ["trainmind", new Set(["hub-web"])],
-  ["videoforge", new Set(["web"])],
-  ["yt-publisher", new Set(["yt-publisher"])]
-]);
+const SERVICE_CARDS = [
+  {
+    icon: "CAS",
+    name: "CAS Zulassungsprotokoll",
+    project: "caszulassungsprotokoll",
+    services: new Set(["web"])
+  },
+  {
+    icon: "VF",
+    name: "Video Forge",
+    project: "videoforge",
+    services: new Set(["web"])
+  },
+  {
+    icon: "YT",
+    name: "YT Publisher",
+    project: "yt-publisher",
+    services: new Set(["yt-publisher"])
+  },
+  {
+    icon: "S4L",
+    name: "Sim4Learning",
+    project: "sim4learning",
+    services: new Set(["hub"])
+  },
+  {
+    icon: "OA",
+    name: "Orga Abschlusspräsentation",
+    project: "abschlusspraesenationsorga",
+    services: new Set(["web"])
+  },
+  {
+    icon: "BR",
+    name: "Bavarian Robotaste",
+    project: "bavarianrobotaste",
+    services: new Set(["app"])
+  }
+].map((card, order) => ({ ...card, order }));
+const SERVICE_CARD_BY_PROJECT = new Map(
+  SERVICE_CARDS.map((card) => [card.project, card])
+);
 const MAIN_SERVICE_NAMES = new Set([
   "app",
   "client",
@@ -232,6 +264,32 @@ function inferScheme(container, port) {
   return "http";
 }
 
+function hostHasPort(host) {
+  if (String(host || "").startsWith("[")) {
+    return /\]:\d+$/.test(host);
+  }
+
+  return /:\d+$/.test(String(host || ""));
+}
+
+function isLocalHostName(host) {
+  const value = String(host || "").toLowerCase();
+
+  return /(^|\.)localhost$/.test(value) || value === "127.0.0.1" || value === "::1" || value === "[::1]";
+}
+
+function defaultPortForScheme(scheme) {
+  return scheme === "https" ? 443 : 80;
+}
+
+function hostWithPort(host, scheme, port) {
+  if (!port || hostHasPort(host) || port.hostPort === defaultPortForScheme(scheme)) {
+    return host;
+  }
+
+  return `${host}:${port.hostPort}`;
+}
+
 function quotedRuleValues(rule, functionName) {
   const match = String(rule || "").match(new RegExp(`${functionName}\\s*\\(([^)]*)\\)`, "i"));
 
@@ -250,9 +308,10 @@ function quotedRuleValues(rule, functionName) {
   return values;
 }
 
-function inferTraefikUrl(container) {
+function inferTraefikUrl(container, ports) {
   const containerLabels = labels(container);
   const candidates = [];
+  const primaryPort = ports.find(isLikelyWebPort);
 
   for (const [key, rule] of Object.entries(containerLabels)) {
     const routerMatch = key.match(/^traefik\.http\.routers\.([^.]+)\.rule$/);
@@ -278,19 +337,25 @@ function inferTraefikUrl(container) {
     const path = pathPrefix && pathPrefix !== "/" ? pathPrefix : "";
 
     if (host) {
+      const urlHost = isLocalHostName(host)
+        ? hostWithPort(host, scheme, primaryPort)
+        : host;
+
       candidates.push({
         path,
         router,
-        url: `${scheme}://${host}${path}`
+        url: `${scheme}://${urlHost}${path}`
       });
       continue;
     }
 
     if (pathPrefix) {
+      const urlHost = hostWithPort("localhost", scheme, primaryPort);
+
       candidates.push({
         path: pathPrefix,
         router,
-        url: `${scheme}://localhost${pathPrefix}`
+        url: `${scheme}://${urlHost}${pathPrefix}`
       });
     }
   }
@@ -344,10 +409,18 @@ function composeService(container) {
   return label(container, "com.docker.compose.service").toLowerCase();
 }
 
-function isVisibleProjectService(container) {
-  const services = VISIBLE_PROJECT_SERVICES.get(composeProject(container));
+function serviceCard(container) {
+  const card = SERVICE_CARD_BY_PROJECT.get(composeProject(container));
 
-  return Boolean(services?.has(composeService(container)));
+  if (!card || !card.services.has(composeService(container))) {
+    return null;
+  }
+
+  return card;
+}
+
+function isVisibleProjectService(container) {
+  return Boolean(serviceCard(container));
 }
 
 function shouldInferPortUrl(container) {
@@ -377,7 +450,7 @@ function inferUrl(container, ports) {
     return configuredUrl;
   }
 
-  const traefikUrl = inferTraefikUrl(container);
+  const traefikUrl = inferTraefikUrl(container, ports);
 
   if (traefikUrl) {
     return traefikUrl;
@@ -429,20 +502,22 @@ function statusInfo(container) {
 function toService(container) {
   const ports = collectPorts(container);
   const state = statusInfo(container);
+  const card = serviceCard(container);
 
   return {
     command: container.Config?.Cmd || [],
     created: container.Created || "",
     description: label(container, "localhub.description") || container.Config?.Image || "",
     group: groupName(container),
-    icon: label(container, "localhub.icon"),
+    icon: card?.icon || label(container, "localhub.icon"),
     id: container.Id,
     image: container.Config?.Image || "",
     labels: {
       composeProject: label(container, "com.docker.compose.project"),
       composeService: label(container, "com.docker.compose.service")
     },
-    name: displayName(container),
+    name: card?.name || displayName(container),
+    order: card?.order ?? Number.MAX_SAFE_INTEGER,
     ports,
     shortId: container.Id.slice(0, 12),
     state,
@@ -455,34 +530,12 @@ function isMainService(container, ports) {
     return false;
   }
 
-  const mainFlag = booleanLabel(container, MAIN_SERVICE_LABELS);
-
-  if (mainFlag !== null) {
-    return mainFlag;
-  }
-
-  const webFlag = booleanLabel(container, WEB_SERVICE_LABELS);
-
-  if (webFlag !== null) {
-    return webFlag;
-  }
-
-  if (label(container, "localhub.url")) {
-    return true;
-  }
-
-  if (isVisibleProjectService(container)) {
-    return true;
-  }
-
-  return hasMainServiceName(container) && (
-    ports.some(isLikelyWebPort) || hasTraefikRoute(container)
-  );
+  return Boolean(serviceCard(container));
 }
 
 function serviceSort(a, b) {
-  if (a.state.running !== b.state.running) {
-    return a.state.running ? -1 : 1;
+  if (a.order !== b.order) {
+    return a.order - b.order;
   }
 
   return `${a.group}/${a.name}`.localeCompare(`${b.group}/${b.name}`);

@@ -158,12 +158,24 @@ h1 {
 
 .service-card {
   display: grid;
-  min-height: 190px;
+  position: relative;
+  grid-template-rows: 1fr auto;
+  gap: 18px;
+  min-height: 126px;
   padding: 16px;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--panel);
   box-shadow: var(--shadow);
+}
+
+.service-name {
+  overflow: hidden;
+  align-self: start;
+  padding-right: 28px;
+  font-size: 18px;
+  line-height: 1.25;
+  text-overflow: ellipsis;
 }
 
 .card-head {
@@ -213,6 +225,10 @@ h1 {
 }
 
 .state-dot {
+  display: block;
+  position: absolute;
+  top: 22px;
+  right: 20px;
   width: 10px;
   height: 10px;
   border-radius: 999px;
@@ -274,9 +290,9 @@ h1 {
 
 .card-actions {
   display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: 16px;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 0;
   align-self: end;
 }
 

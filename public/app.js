@@ -89,36 +89,18 @@ function render() {
 
   for (const service of rows) {
     const node = template.content.firstElementChild.cloneNode(true);
-    const avatar = node.querySelector(".avatar");
-    const title = node.querySelector(".service-title h2");
-    const group = node.querySelector(".service-title p");
-    const description = node.querySelector(".description");
-    const ports = node.querySelector(".ports");
+    const title = node.querySelector(".service-name");
     const openAction = node.querySelector(".open-action");
     const startAction = node.querySelector(".start-action");
     const dot = node.querySelector(".state-dot");
+    const onlineText = service.state.running ? "Online" : "Offline";
 
     node.classList.add(statusClass(service));
     node.classList.toggle("is-running", service.state.running);
-    avatar.textContent = service.icon || initials(service.name);
     title.textContent = service.name;
     title.title = service.name;
-    group.textContent = service.group;
-    group.title = service.group;
-    description.textContent = service.description || service.image || service.shortId;
-    dot.title = service.state.statusText;
-
-    if (service.ports.length === 0) {
-      ports.textContent = "Keine Ports";
-    } else {
-      for (const port of service.ports.slice(0, 4)) {
-        const chip = document.createElement("span");
-        chip.className = "port-chip";
-        chip.textContent = portLabel(port);
-        chip.title = `${port.host}:${port.hostPort} -> ${port.containerPort}/${port.protocol}`;
-        ports.append(chip);
-      }
-    }
+    dot.title = `${onlineText}: ${service.state.statusText}`;
+    dot.setAttribute("aria-label", onlineText);
 
     if (service.url) {
       openAction.href = service.url;
@@ -129,6 +111,8 @@ function render() {
     }
 
     startAction.disabled = service.state.running;
+    startAction.title = service.state.running ? "Läuft bereits" : "Starten";
+    startAction.setAttribute("aria-label", service.state.running ? "Läuft bereits" : "Starten");
     startAction.addEventListener("click", () => startService(service, startAction));
 
     grid.append(node);
