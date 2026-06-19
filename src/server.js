@@ -36,6 +36,12 @@ const SERVICE_CARDS = [
     services: new Set(["yt-publisher"])
   },
   {
+    icon: "TM",
+    name: "Trainmind",
+    project: "trainmind",
+    services: new Set(["hub-web"])
+  },
+  {
     icon: "S4L",
     name: "Sim4Learning",
     project: "sim4learning",

@@ -25,6 +25,7 @@ const STORAGE_KEYS = {
 };
 const TILE_SIZES = ["large", "medium", "small"];
 const INTERACTIVE_SELECTOR = "a, button, input, textarea, select, .drag-handle";
+const SEARCH_URL = "https://www.google.com/search?q=";
 const SITE_SHORTCUTS = new Map(Object.entries({
   chatgpt: { host: "chatgpt.com", name: "ChatGPT" },
   drive: { host: "drive.google.com", name: "Google Drive" },
@@ -155,6 +156,28 @@ function resolveSiteInput(value) {
     shortcut,
     url: url.href
   };
+}
+
+function isShortcut(value) {
+  return SITE_SHORTCUTS.has(shortcutKey(value));
+}
+
+function resolveSearchInput(value) {
+  const raw = String(value || "").trim();
+
+  if (!raw) {
+    return "";
+  }
+
+  if (hasUrlScheme(raw) || looksLikeDomain(raw) || isShortcut(raw)) {
+    try {
+      return resolveSiteInput(raw).url;
+    } catch {
+      // Invalid address-like input falls back to web search, like a browser bar.
+    }
+  }
+
+  return `${SEARCH_URL}${encodeURIComponent(raw)}`;
 }
 
 function normalizeUrl(value) {
@@ -445,6 +468,25 @@ function openTile(tile) {
   }
 }
 
+function focusSearchInput() {
+  requestAnimationFrame(() => searchInput.focus({ preventScroll: true }));
+}
+
+function openSearchInput() {
+  const value = searchInput.value.trim();
+
+  if (!value) {
+    return;
+  }
+
+  const tile = visibleTiles().find((item) => item.url);
+  const url = tile?.url || resolveSearchInput(value);
+
+  if (url) {
+    window.open(url, "_blank", "noreferrer");
+  }
+}
+
 function attachOpenEvents(node, tile) {
   const isClickable = Boolean(tile.url);
 
@@ -707,6 +749,14 @@ addButton.addEventListener("click", openAddDialog);
 closeAddDialogButton.addEventListener("click", closeAddDialog);
 cancelAddDialogButton.addEventListener("click", closeAddDialog);
 searchInput.addEventListener("input", render);
+searchInput.addEventListener("keydown", (event) => {
+  if (event.key !== "Enter") {
+    return;
+  }
+
+  event.preventDefault();
+  openSearchInput();
+});
 
 addDialog.addEventListener("click", (event) => {
   if (event.target === addDialog) {
@@ -750,6 +800,7 @@ for (const button of sizeButtons) {
 }
 
 saveTileSize(tileSize);
+focusSearchInput();
 
 loadSession()
   .then(loadServices)
