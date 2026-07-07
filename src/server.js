@@ -1,6 +1,7 @@
 "use strict";
 
 const crypto = require("node:crypto");
+const dns = require("node:dns/promises");
 const fs = require("node:fs/promises");
 const http = require("node:http");
 const path = require("node:path");
@@ -16,6 +17,8 @@ const PUBLIC_DIR = path.join(__dirname, "..", "public");
 const SESSION_TOKEN = crypto.randomBytes(32).toString("hex");
 const MAIN_SERVICE_LABELS = ["localhub.main", "localhub.primary"];
 const WEB_SERVICE_LABELS = ["localhub.web", "localhub.http"];
+const SEARCH_DOMAIN_TLDS = ["com", "de", "ch", "eu", "ai"];
+const DOMAIN_LOOKUP_TIMEOUT = 1200;
 const SERVICE_CARDS = [
   {
     icon: "CAS",
@@ -103,6 +106,87 @@ function sendText(response, statusCode, text) {
     "X-Content-Type-Options": "nosniff"
   });
   response.end(text);
+}
+
+function validDomainLabel(value) {
+  const label = String(value || "").toLowerCase();
+
+  return (
+    label.length > 0 &&
+    label.length <= 63 &&
+    /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label)
+  );
+}
+
+function domainCandidatesForSearch(value) {
+  let raw = String(value || "").trim().toLowerCase();
+
+  if (!raw || raw.length > 160 || /\s/.test(raw)) {
+    return [];
+  }
+
+  raw = raw
+    .replace(/^https?:\/\//, "")
+    .replace(/^www\./, "")
+    .split(/[/?#]/, 1)[0]
+    .replace(/\.$/, "");
+
+  if (!raw || raw.length > 253 || /[:\s]/.test(raw)) {
+    return [];
+  }
+
+  const labels = raw.split(".");
+
+  if (labels.length === 1) {
+    if (!validDomainLabel(labels[0])) {
+      return [];
+    }
+
+    return SEARCH_DOMAIN_TLDS.map((tld) => `${labels[0]}.${tld}`);
+  }
+
+  if (!SEARCH_DOMAIN_TLDS.includes(labels.at(-1)) || !labels.every(validDomainLabel)) {
+    return [];
+  }
+
+  return [raw];
+}
+
+function withTimeout(promise, timeout) {
+  let timer;
+
+  const timeoutPromise = new Promise((resolve) => {
+    timer = setTimeout(() => resolve(false), timeout);
+    timer.unref?.();
+  });
+
+  return Promise.race([
+    promise.then(() => true).catch(() => false),
+    timeoutPromise
+  ]).finally(() => clearTimeout(timer));
+}
+
+async function domainExists(domain) {
+  return withTimeout(dns.lookup(domain), DOMAIN_LOOKUP_TIMEOUT);
+}
+
+async function findSearchDomain(value) {
+  const candidates = domainCandidatesForSearch(value);
+
+  if (candidates.length === 0) {
+    return { candidates, domain: "" };
+  }
+
+  const checks = await Promise.all(candidates.map(async (domain) => ({
+    domain,
+    exists: await domainExists(domain)
+  })));
+  const match = checks.find((item) => item.exists);
+
+  return {
+    candidates,
+    domain: match?.domain || ""
+  };
 }
 
 function getPublicPath(pathname) {
@@ -611,6 +695,23 @@ async function handleApi(request, response, url) {
     } catch (error) {
       console.error(error);
       sendJson(response, 503, { error: dockerError(error) });
+    }
+
+    return;
+  }
+
+  if (request.method === "GET" && url.pathname === "/api/search-domain") {
+    try {
+      const result = await findSearchDomain(url.searchParams.get("q"));
+
+      sendJson(response, 200, {
+        candidates: result.candidates,
+        domain: result.domain,
+        url: result.domain ? `https://${result.domain}` : ""
+      });
+    } catch (error) {
+      console.error(error);
+      sendJson(response, 500, { error: "Domain lookup failed" });
     }
 
     return;
